@@ -1,3 +1,4 @@
+import { captureSessionToken, withSessionToken } from './sessionToken'
 import { io, type Socket } from 'socket.io-client'
 import type { PublicRoom } from './types'
 
@@ -112,7 +113,8 @@ function emitAck<T = Record<string, unknown>>(
   return whenConnected(s).then(
     () =>
       new Promise((resolve, reject) => {
-        s.timeout(12000).emit(event, data ?? {}, (err: Error | null, res: T) => {
+        s.timeout(12000).emit(event, withSessionToken(data ?? {}), (err: Error | null, res: T) => {
+          if (!err) captureSessionToken(res, data ?? {})
           if (err) reject(err)
           else resolve(res)
         })
