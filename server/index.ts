@@ -50,6 +50,10 @@ import {
   toPublicRoom,
   useSabotage,
 } from './rooms.js'
+import { sessionTokenFor } from './sessionTokens.js'
+import { hardenSocket, installProcessGuards } from './socketGuard.js'
+
+installProcessGuards()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
@@ -153,13 +157,15 @@ function persistAll() {
 setPersistHook(persistAll)
 
 io.on('connection', (socket) => {
+  hardenSocket(socket)
+
   socket.on('create', (data, ack) => {
     const name = String(data?.name ?? 'Host')
     const language = data?.language === 'en' ? 'en' : 'sv'
     const hostPlays = Boolean(data?.hostPlays)
     const { room, playerId } = createRoom(name, socket.id, language, hostPlays)
     socket.join(room.code)
-    ack?.({ ok: true, playerId, code: room.code })
+    ack?.({ ok: true, playerId, code: room.code, sessionToken: sessionTokenFor(room, playerId) })
     broadcastRoom(room.code)
   })
 
@@ -169,17 +175,27 @@ io.on('connection', (socket) => {
     const result = joinRoom(code, name, socket.id)
     if ('error' in result) return ack?.({ error: result.error })
     socket.join(result.room.code)
-    ack?.({ ok: true, playerId: result.playerId, code: result.room.code })
+    ack?.({
+      ok: true,
+      playerId: result.playerId,
+      code: result.room.code,
+      sessionToken: sessionTokenFor(result.room, result.playerId),
+    })
     broadcastRoom(result.room.code)
   })
 
   socket.on('rejoin', (data, ack) => {
     const code = String(data?.code ?? '').toUpperCase()
     const playerId = String(data?.playerId ?? '')
-    const result = reconnectSocket(code, playerId, socket.id)
+    const result = reconnectSocket(code, playerId, socket.id, data?.sessionToken)
     if ('error' in result) return ack?.({ error: result.error })
     socket.join(result.room.code)
-    ack?.({ ok: true, playerId: result.playerId, code: result.room.code })
+    ack?.({
+      ok: true,
+      playerId: result.playerId,
+      code: result.room.code,
+      sessionToken: sessionTokenFor(result.room, result.playerId),
+    })
     broadcastRoom(result.room.code)
   })
 

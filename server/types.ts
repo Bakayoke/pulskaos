@@ -158,6 +158,8 @@ export type MicroState =
   | { kind: 'live'; live: LiveState }
 
 export type Room = {
+  /** Per-player rejoin secrets. Server-only: never include in public room payloads. */
+  sessionTokens?: Record<string, string>
   code: string
   status: RoomStatus
   createdAt: number
