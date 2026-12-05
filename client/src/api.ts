@@ -1,3 +1,4 @@
+import { installWakeReconnect } from './wakeReconnect'
 import { captureSessionToken, withSessionToken } from './sessionToken'
 import { io, type Socket } from 'socket.io-client'
 import type { PublicRoom } from './types'
@@ -43,6 +44,7 @@ export function getSocket() {
       reconnectionDelayMax: 4000,
       timeout: 12000,
     })
+    installWakeReconnect(socket, () => ensureSessionBound())
     socket.on('room', (room: PublicRoom) => roomHandler?.(room))
     socket.on('connect', () => {
       connHandler?.(true)

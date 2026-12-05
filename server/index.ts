@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { Server } from 'socket.io'
 import {
   initPersist,
+  flushPersist,
   loadSnapshot,
   persistStatus,
   scheduleSave,
@@ -51,9 +52,17 @@ import {
   useSabotage,
 } from './rooms.js'
 import { sessionTokenFor } from './sessionTokens.js'
+import { createBootRecovery } from './bootRecovery.js'
+import { getRoom as getRoomForRecovery, hydrateRooms as hydrateForRecovery } from './rooms.js'
 import { hardenSocket, installProcessGuards } from './socketGuard.js'
 
 installProcessGuards()
+
+const recoverFromSnapshot = createBootRecovery({
+  load: loadSnapshot,
+  getRoom: getRoomForRecovery,
+  hydrate: hydrateForRecovery,
+})
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
@@ -169,10 +178,13 @@ io.on('connection', (socket) => {
     broadcastRoom(room.code)
   })
 
-  socket.on('join', (data, ack) => {
+  socket.on('join', async (data, ack) => {
     const code = String(data?.code ?? '').toUpperCase()
     const name = String(data?.name ?? 'Spelare')
-    const result = joinRoom(code, name, socket.id)
+    let result = joinRoom(code, name, socket.id)
+    if ('error' in result && (await recoverFromSnapshot(code))) {
+      result = joinRoom(code, name, socket.id)
+    }
     if ('error' in result) return ack?.({ error: result.error })
     socket.join(result.room.code)
     ack?.({
@@ -184,10 +196,13 @@ io.on('connection', (socket) => {
     broadcastRoom(result.room.code)
   })
 
-  socket.on('rejoin', (data, ack) => {
+  socket.on('rejoin', async (data, ack) => {
     const code = String(data?.code ?? '').toUpperCase()
     const playerId = String(data?.playerId ?? '')
-    const result = reconnectSocket(code, playerId, socket.id, data?.sessionToken)
+    let result = reconnectSocket(code, playerId, socket.id, data?.sessionToken)
+    if ('error' in result && (await recoverFromSnapshot(code, playerId))) {
+      result = reconnectSocket(code, playerId, socket.id, data?.sessionToken)
+    }
     if ('error' in result) return ack?.({ error: result.error })
     socket.join(result.room.code)
     ack?.({
@@ -433,6 +448,14 @@ async function boot() {
   console.log('Stats:', stats)
   const snap = await loadSnapshot()
   if (snap.rooms?.length) hydrateRooms(snap.rooms)
+
+  // Save the latest state before Railway stops this container (deploys/restarts).
+  const shutdown = () => {
+    persistAll()
+    void flushPersist().finally(() => process.exit(0))
+  }
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', shutdown)
   httpServer.listen(PORT, () => {
     console.log(`Pulskaos API on :${PORT}`)
   })

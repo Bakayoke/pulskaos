@@ -40,7 +40,7 @@ const disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const usedBlitz = new Map<string, Set<string>>()
 
 /** How long a dropped socket keeps the seat before lobby prune. */
-const DISCONNECT_GRACE_MS = 5 * 60_000
+const DISCONNECT_GRACE_MS = 10 * 60_000
 const IDLE_MS = 12 * 60 * 60 * 1000
 
 let persistHook: (() => void) | null = null
