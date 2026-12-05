@@ -128,6 +128,26 @@ export function scheduleSave(snapshot: PersistedSnapshot) {
   }, 400)
 }
 
+/** Write any pending snapshot now (used on shutdown so a deploy doesn't lose the last changes). */
+export async function flushPersist() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  const snap = pending
+  pending = null
+  if (!snap || !backend) return
+  try {
+    snap.savedAt = Date.now()
+    await backend.save(snap)
+    lastSaveAt = Date.now()
+    lastError = null
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : 'save error'
+    console.error('Persist flush failed', err)
+  }
+}
+
 export function persistStatus() {
   return {
     ready,
